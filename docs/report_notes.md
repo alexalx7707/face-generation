@@ -46,3 +46,45 @@ Each entry: what was done, why, exact settings, results, problems, figure paths.
   → Training uses `cached=True, num_workers=0` (simplest, and faster than the GPU needs).
 - **Figures:** `outputs/figures/preprocessing.png`, `real_batch.png`, `attribute_frequency.png`.
 - **Code:** `src/data.py` (CelebA Dataset, get_dataloader), `notebooks/01_data.ipynb`.
+
+## Phase 2 – DCGAN baseline  → Report §2 (Methodology), §3, §5
+
+- **Starting point vs. what we built:** the TF tutorial [55] trains a DCGAN on 28×28 grayscale
+  MNIST digits. Adapted to: PyTorch, 64×64 RGB faces, the full DCGAN architecture of
+  Radford et al. (2015) (5-layer G and D). → author's contribution for §3.
+- **Architecture** (`src/models.py`):
+  - Generator (3,576,704 params): z ∈ R¹⁰⁰ → ConvTranspose blocks
+    100×1×1 → 512×4×4 → 256×8×8 → 128×16×16 → 64×32×32 → 3×64×64, BatchNorm + ReLU, tanh output.
+  - Discriminator (2,765,633 params): mirror with strided Conv blocks
+    3×64×64 → 64×32×32 → 128×16×16 → 256×8×8 → 512×4×4 → 1, BatchNorm (not on first layer) + LeakyReLU(0.2).
+    Outputs a raw logit; sigmoid is inside `BCEWithLogitsLoss`.
+  - Same Generator is reused for WGAN-GP (fair comparison); only the discriminator's BatchNorm is switched off there.
+- **Training** (`src/train_gan.py`): per batch, D step (BCE: real→1, fake→0, fakes detached),
+  then G step (BCE: D(fake)→1, non-saturating loss). Fresh noise each step; fixed 64 noise
+  vectors for the sample grids.
+- **Hyperparameters (DCGAN paper):** Adam lr 2e-4, β₁ 0.5, β₂ 0.999; batch 128; weights N(0, 0.02),
+  BatchNorm γ ~ N(1, 0.02); z dim 100; seed 0. Saved per run in `outputs/<run>/config.json`.
+- **Logged per step** (`losses.csv`): loss_D, loss_G, D_real / D_fake = mean D probability on real / fake.
+- **Smoke test** (10k images, 2 epochs, 156 steps, 24 s, local RTX 2050, ~780 img/s):
+  blurry face-like blobs already at step 156 – pipeline works.
+  Classic instability visible immediately: D wins early (D_fake ≈ 0.000, loss_G 20–30 around
+  steps 30–70), then G recovers (loss_G ≈ 5–8). Useful for the DCGAN vs WGAN-GP discussion.
+- **Speed estimate (local):** ~780–830 img/s → ≈ 4 min per full epoch (202,599 images).
+- **Full run `outputs/dcgan`** (5 epochs, 7,910 steps, all 202,599 images, local RTX 2050): **19.6 min** (~3.9 min/epoch).
+  Per-epoch means:
+
+  | epoch | loss_D | loss_G | D_real | D_fake | max loss_G |
+  |---|---|---|---|---|---|
+  | 1 | 0.671 | 5.547 | 0.796 | 0.202 | 29.5 |
+  | 2 | 0.629 | 3.848 | 0.792 | 0.206 | 10.5 |
+  | 3 | 0.723 | 2.897 | 0.758 | 0.240 | 8.2 |
+  | 4 | 0.723 | 2.812 | 0.756 | 0.243 | 7.5 |
+  | 5 | 0.689 | 2.876 | 0.769 | 0.230 | 7.8 |
+
+  - Final samples (`samples/step_007910.png`): clearly recognisable, varied faces (gender, hair,
+    skin tone, pose, a few glasses); typical artefacts: distorted/asymmetric faces, smeared
+    backgrounds, some broken eyes/mouths.
+  - Step 1500 (`samples/step_001500.png`): many faces share the same glasses-like dark eye region
+    and noisy texture – a hint of partial mode collapse early on, which later disappeared.
+  - Losses settle after epoch 3 but say nothing about image quality (loss_G stays ≈ 2.8–2.9 while
+    the images keep improving) → motivates WGAN-GP and FID.
