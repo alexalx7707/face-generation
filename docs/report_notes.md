@@ -88,3 +88,50 @@ Each entry: what was done, why, exact settings, results, problems, figure paths.
     and noisy texture – a hint of partial mode collapse early on, which later disappeared.
   - Losses settle after epoch 3 but say nothing about image quality (loss_G stays ≈ 2.8–2.9 while
     the images keep improving) → motivates WGAN-GP and FID.
+- **Reproducibility caveat (found while testing):** same code + same seed run twice on the GPU gives
+  identical step 1 but different numbers from step 2 on (e.g. loss_G at step 40: 7.6 vs 20.5).
+  Cause: non-deterministic cuDNN/cuBLAS kernels; GAN training amplifies tiny differences. Seeds fix
+  initial weights, noise and data order, not bit-exact results. Mention in §5 / limitations.
+  Also shows how chaotic DCGAN is: in one run D dominated early (D_fake 0.000), in the other not.
+
+## Phase 3 – WGAN-GP  → Report §2, §3, §5
+
+- **Method:** Gulrajani et al. 2017 [17]. Critic outputs an unbounded score; critic loss
+  `mean(C(fake)) − mean(C(real)) + λ·GP`, generator loss `−mean(C(fake))`.
+  GP = mean((‖∇ₓ̂ C(x̂)‖₂ − 1)²) at x̂ = ε·real + (1−ε)·fake, ε ~ U[0,1] per image, λ = 10.
+- **Implementation:** same `train_gan.py`, `--loss wgan-gp`. Same Generator; critic = same
+  Discriminator with `use_batchnorm=False` (GP is per-sample, BatchNorm couples samples) and
+  conv biases on. No sigmoid. Each batch = one critic step; generator updated every
+  n_critic = 5 batches (so 316 G updates per epoch vs 1,582 for DCGAN).
+- **Hyperparameters (WGAN-GP paper):** Adam lr 1e-4, β₁ 0, β₂ 0.9; n_critic 5; λ 10; batch 128; seed 0.
+- **Speed:** ~840 img/s locally, same per batch as DCGAN → ≈ 3.9 min per epoch.
+- **1-epoch test (`outputs/smoke-test-wgan-1ep`):** faces emerging, varied, still noisy.
+  Critic loss rises steadily −102 → −24 → −20 → −13 → −11 (steps 100/400/800/1200/1580), GP falls
+  4.0 → 0.18. The loss tracks progress, unlike DCGAN's. Raw critic scores drift (both ≈ 120–130
+  at the end); only the real−fake gap is meaningful (≈ 13 at end of epoch 1).
+- **Log columns for WGAN-GP:** D_real / D_fake = mean raw critic score; gp = gradient penalty;
+  loss_G only on generator steps.
+- **Full run (`outputs/wgan-gp`):** 20 epochs, 31,640 critic steps / 6,328 generator updates,
+  **77.7 min** on the RTX 2050 (≈ 3.9 min/epoch).
+
+  | epoch | loss_D (mean) | real−fake gap | GP | loss_G (mean) |
+  |---|---|---|---|---|
+  | 1 | −27.8 | 39.0 | 1.12 | −48.8 |
+  | 2 | −7.9 | 9.1 | 0.12 | −159.9 |
+  | 5 | −5.4 | 6.0 | 0.06 | −24.3 |
+  | 10 | −4.6 | 5.1 | 0.05 | 0.7 |
+  | 15 | −3.7 | 4.0 | 0.03 | 2.6 |
+  | 20 | −3.2 | 3.4 | 0.03 | 1.4 |
+
+  - The critic's real−fake gap (≈ the estimated Wasserstein distance) **shrinks monotonically
+    every epoch** (39 → 3.4): the loss is a usable progress signal, unlike DCGAN's plateau.
+  - No spikes after epoch 1 (DCGAN's loss_G peaked at 29.5 in epoch 1 and 7–10 later).
+  - loss_G itself is not meaningful in absolute terms (critic scores drift by an arbitrary offset).
+  - GP stays small (≈ 0.03–0.06) → the critic respects the 1-Lipschitz constraint.
+- **Samples:**
+  - Final (`samples/step_031640.png`): varied faces (gender, age, skin tone, hair, glasses,
+    pose, backgrounds); sharper and more diverse than DCGAN's final grid; some warped faces remain.
+  - Equal wall-clock time vs DCGAN (~20 min; WGAN-GP `step_008000.png` vs DCGAN `step_007910.png`):
+    WGAN-GP is clearly blurrier/noisier — it has had only 1,600 generator updates vs 7,910.
+    Trade-off: WGAN-GP is slower to converge per minute but more stable and keeps improving.
+  - No mode collapse in the checked grids (step 8,000 and final); other checkpoints not yet reviewed.
