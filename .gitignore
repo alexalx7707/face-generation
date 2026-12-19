@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Data & outputs (too large for Git)
+data/
+checkpoints/
+outputs/
+*.pt
+*.pth
