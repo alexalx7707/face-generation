@@ -155,15 +155,88 @@ Each entry: what was done, why, exact settings, results, problems, figure paths.
   | real faces (test split) | — | 2.64 | 2.71 | 2.68 |
   | DCGAN | 5 epochs, 19.6 min | 53.44 | 52.23 | 52.8 |
   | WGAN-GP | 20 epochs, 77.7 min | 53.91 | 52.93 | 53.4 |
+  | **WGAN-GP** | **50 epochs, 197.6 min** (77.7 + 119.9) | **30.23** | **29.53** | **29.9** |
 
   (seed changes the real reference sample, the test sample and the generator noise;
   `outputs/figures/fid.csv` = seed 0, `fid_seed1.csv` = seed 1)
 - **Seed variation:** FID moves by ≈ 1.0–1.2 between seeds for the same model, while the
   DCGAN–WGAN-GP gap is only 0.5–0.7 (DCGAN marginally lower both times) → a **tie**.
-- **Interpretation:** final FIDs are essentially equal. WGAN-GP's advantage is in training
-  *stability* (smooth, monotone loss, no spikes, no collapse in the grids checked), not in final FID at this
-  scale; it needed 4× the training time to reach the same FID. Visually WGAN-GP's grid looks
-  more varied, but FID does not confirm a quality difference.
+- **Interpretation:** at 20 epochs (≈ equal FID to DCGAN's 5) WGAN-GP's advantage was only
+  training *stability* (smooth, monotone loss, no spikes, no collapse in the grids checked);
+  it needed 4× the time to match DCGAN. Because its loss kept falling, training was continued:
+  at 50 epochs FID drops to **29.9 (−44%)**, far beyond the seed noise (≈ 1). The meaningful
+  progress signal is what made the decision to train longer possible. Caveat: DCGAN was not
+  trained longer, so "DCGAN with more epochs" was not tested (time limit) — the comparison is
+  WGAN-GP's stable, still-improving loss vs DCGAN's uninformative one, not a matched-budget race.
 - **Figure:** `outputs/figures/losses.png` — left: DCGAN BCE losses (raw spikes up to ~30 in
   epoch 1, then flat ≈ 2.8 while images keep improving); right: WGAN-GP critic gap (log scale),
   decreasing steadily over all 20 epochs.
+- **Continued training (`outputs/wgan-gp-50`):** WGAN-GP's critic gap was still falling at
+  epoch 20, so training was continued for 30 more epochs (to 50) with `--resume-from wgan-gp`.
+  Weights loaded from the 20-epoch run; **Adam state was not saved in that run, so the optimizer
+  restarted from zero at epoch 21** (runs now save `opt_G.pt`/`opt_D.pt`). Check: the first grid
+  of the resumed run is pixel-identical to the 20-epoch final grid.
+  - 30 epochs / 47,460 critic steps / 9,492 generator updates in 119.9 min (total 50 epochs,
+    15,820 G updates, 197.6 min).
+  - Critic gap kept falling smoothly: 3.36 (ep 21) → 3.08 (25) → 2.82 (30) → 2.60 (35) → 2.44 (40)
+    → 2.32 (45) → 2.22 (50); GP ≈ 0.01–0.03. No spikes after the optimizer restart.
+  - Final grid (`samples/step_079100.png`): sharper eyes, teeth and hair than at 20 epochs;
+    fewer warped faces, some remain.
+  - FID 29.9 (see table above).
+  - Note: `outputs/figures/losses.png` still plots only the first 20 WGAN-GP epochs.
+
+## Phase 5 – Extension 1: latent interpolation  → Report §2, §3, §5
+
+- **Method:** pick two latent vectors z_A, z_B ~ N(0, I) (100-d); generate faces for 10
+  evenly spaced points between them. Two paths:
+  - lerp: (1−t)·z_A + t·z_B (straight line)
+  - slerp: rotate from z_A towards z_B on the sphere (White 2016, "Sampling generative networks").
+  Motivation for slerp: random 100-d Gaussian vectors have length ≈ √100 = 10; the straight
+  line's midpoint is shorter, i.e. a region the generator rarely saw in training.
+- **Implementation:** `src/interpolate.py` (`python -m src.interpolate --run <run>`), ~70 lines,
+  8 pairs × 10 steps, seed 0, runs in seconds. Output:
+  `outputs/figures/interpolation_{lerp,slerp}_<run>.png`.
+- **Measured vector length along the path (mean over 8 pairs):**
+  - lerp: 9.6 → **6.8** at the midpoint → 9.8
+  - slerp: 9.6 → 9.7 → 9.8 (constant)
+- **Results (20-epoch WGAN-GP):**
+  - Every intermediate frame is a plausible face and transitions are smooth: glasses fade in,
+    a blonde woman turns into a dark-haired man, a smile fades, background colour shifts.
+    → the generator learned a continuous face space, not memorised training images.
+  - lerp vs slerp: visually very similar; lerp's middle frames look slightly lower-contrast /
+    more "average" (visual judgement only, not measured).
+  - Re-run on the 50-epoch generator (`interpolation_{lerp,slerp}_wgan-gp-50.png`, same seed so
+    the same pairs): same smooth transitions, crisper frames (e.g. sunglasses fading in, row 2).
+    Use the 50-epoch figures in the report.
+
+## Phase 6 – Extension 2: smile arithmetic  → Report §2, §3, §5
+
+- **Method:** attribute vector = mean(z | smiling) − mean(z | not smiling) (as in the DCGAN
+  paper's vector arithmetic, Radford et al. 2015). Generated faces have no labels, so a smile
+  classifier trained on real CelebA labels sorts them.
+- **Classifier (`src/train_classifier.py`):** the DCGAN Discriminator architecture (with
+  BatchNorm), 1 output logit, BCE, trained on the train split's `Smiling` label (162,770 faces).
+  Adam lr 2e-4, β (0.5, 0.999), batch 128, 2 epochs, seed 0, 3.2 min (sharing the GPU).
+  **Test-split accuracy: 90.8% after epoch 1, 90.6% after epoch 2** (19,500 test faces;
+  the loader drops the last partial batch). Majority-class baseline (always "not smiling") ≈ 52% (48.2% of all CelebA faces smile).
+- **Arithmetic (`src/smile_arithmetic.py --run wgan-gp`):** 10,000 generated faces; kept the
+  confident ones (p > 0.9: 4,108 smiling; p < 0.1: 3,021 not smiling); direction length 2.03
+  (vs ≈ 10 for a random z). Applied as z + α·direction to 8 new faces, α ∈ {−1 … +2}.
+- **Measured effect** (1,000 new faces, share classified smiling, p > 0.5):
+
+  | α | −1 | −0.5 | 0 | +0.5 | +1 | +1.5 | +2 |
+  |---|---|---|---|---|---|---|---|
+  | smiling | 4.2% | 21.4% | 53.2% | 87.6% | 98.1% | 100% | 100% |
+
+- **Visual (`outputs/figures/smile_wgan-gp.png`):** identity is mostly kept while the mouth
+  opens into a toothy smile and cheeks rise; at α = −1 smiles disappear.
+- **Limitations (for the report):**
+  - *Entanglement:* at large α other attributes drift too — some faces get lighter/warmer,
+    one male face looks more feminine at α = +2 (in CelebA, smiling correlates with other
+    attributes such as gender, so the averaged direction carries some of them).
+  - *Circular evaluation:* the same classifier both defines the direction and measures the
+    effect; and it was trained on real faces but applied to generated ones (~91% accurate on real).
+- **Re-run on the 50-epoch generator (`smile_wgan-gp-50.png/.json`):** 4,032 smiling / 3,367
+  not smiling of 10,000; direction length 1.99. Share smiling by α: −1 3.5%, −0.5 18.3%,
+  0 51.5%, +0.5 86.3%, +1 97.9%, +1.5 99.9%, +2 100%. Faces are cleaner; same entanglement
+  (colour/lighting shifts at large α). Use the 50-epoch figures in the report.

@@ -16,6 +16,10 @@ Everything a run produces goes to outputs/<run-name>/:
     losses.csv         loss values at every step
     samples/           image grids from the same fixed noise, every --sample-every steps
     generator.pt, discriminator.pt   trained weights, saved after every epoch
+    opt_G.pt, opt_D.pt               optimizer state, so --resume-from can continue seamlessly
+
+Continue an earlier run for more epochs (writes to a new folder, the old run stays intact):
+    python -m src.train_gan --loss wgan-gp --resume-from wgan-gp --epochs 30 --run-name wgan-gp-50
 """
 
 import argparse
@@ -54,6 +58,8 @@ def parse_args():
     p.add_argument("--limit", type=int, default=None, help="use only the first N images (quick tests)")
     p.add_argument("--sample-every", type=int, default=500, help="save an image grid every N steps")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--resume-from", default=None,
+                   help="continue training from the weights of this earlier run (outputs/<name>)")
     args = p.parse_args()
 
     for key, value in DEFAULTS[args.loss].items():
@@ -112,7 +118,25 @@ def main():
     bce = nn.BCEWithLogitsLoss()
 
     # The same 64 noise vectors every time, so the sample grids show the same faces forming.
+    # (Created after the same random calls as in the original run, so a resumed run gets the same ones.)
     fixed_noise = torch.randn(64, Z_DIM, device=device)
+
+    # Resume: load the earlier run's weights (and optimizer state, if it was saved) and continue
+    # counting steps and epochs from where it stopped.
+    start_step, start_epoch = 0, 0
+    if args.resume_from:
+        src = ROOT / "outputs" / args.resume_from
+        G.load_state_dict(torch.load(src / "generator.pt", map_location=device))
+        D.load_state_dict(torch.load(src / "discriminator.pt", map_location=device))
+        if (src / "opt_G.pt").exists():
+            opt_G.load_state_dict(torch.load(src / "opt_G.pt", map_location=device))
+            opt_D.load_state_dict(torch.load(src / "opt_D.pt", map_location=device))
+        else:
+            print("note: no optimizer state saved in that run - Adam restarts from zero")
+        with open(src / "losses.csv") as f:
+            last = list(csv.DictReader(f))[-1]
+        start_step, start_epoch = int(last["step"]), int(last["epoch"])
+        print(f"resuming from {src} at step {start_step:,}, epoch {start_epoch}")
 
     def save_samples(step):
         G.eval()               # BatchNorm: use its learned statistics, not this batch's
@@ -129,10 +153,10 @@ def main():
 
     print(f"{args.loss}: {len(loader.dataset):,} images, {len(loader):,} steps per epoch, "
           f"generator trained every {args.n_critic} step(s), device {config['device']}")
-    save_samples(0)  # what the untrained generator makes: noise
-    step, start, loss_G = 0, time.time(), None
+    step, start, loss_G = start_step, time.time(), None
+    save_samples(step)  # starting point (a fresh run: pure noise)
 
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(start_epoch + 1, start_epoch + args.epochs + 1):
         for real in loader:
             real = real.to(device)
             b = real.size(0)
@@ -178,17 +202,19 @@ def main():
             if step % args.sample_every == 0:
                 save_samples(step)
             if step % 100 == 0:
-                speed = step * args.batch_size / (time.time() - start)
+                speed = (step - start_step) * args.batch_size / (time.time() - start)
                 print(f"epoch {epoch} step {step:,}  loss_D {loss_D.item():.3f}  "
                       f"loss_G {loss_G.item():.3f}  ({speed:,.0f} img/s)", flush=True)
 
         torch.save(G.state_dict(), out_dir / "generator.pt")
         torch.save(D.state_dict(), out_dir / "discriminator.pt")
+        torch.save(opt_G.state_dict(), out_dir / "opt_G.pt")  # Adam's memory, for --resume-from
+        torch.save(opt_D.state_dict(), out_dir / "opt_D.pt")
         print(f"epoch {epoch} done, {(time.time() - start) / 60:.1f} min so far", flush=True)
 
     save_samples(step)
     log_file.close()
-    print(f"finished: {step:,} steps in {(time.time() - start) / 60:.1f} min -> {out_dir}")
+    print(f"finished: {step - start_step:,} steps in {(time.time() - start) / 60:.1f} min -> {out_dir}")
 
 
 if __name__ == "__main__":
