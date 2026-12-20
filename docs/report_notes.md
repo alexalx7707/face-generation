@@ -135,3 +135,35 @@ Each entry: what was done, why, exact settings, results, problems, figure paths.
     WGAN-GP is clearly blurrier/noisier — it has had only 1,600 generator updates vs 7,910.
     Trade-off: WGAN-GP is slower to converge per minute but more stable and keeps improving.
   - No mode collapse in the checked grids (step 8,000 and final); other checkpoints not yet reviewed.
+
+## Phase 4 – Evaluation  → Report §2 (FID), §3, §5
+
+- **Metric:** FID (Heusel et al. 2017). Pretrained Inception-v3 (torchmetrics 1.9.0 /
+  torch-fidelity 0.4.0 weights, 2048-d pool features; 64×64 images upsampled internally to 299).
+  Fréchet distance between Gaussians fitted to real vs generated features. Lower = better.
+- **Implementation:** `src/evaluate.py` (`python -m src.evaluate`). Real reference = 10,000
+  random **train-split** faces; each model = 10,000 generated faces; images as [0,1] floats.
+  Real statistics computed once and reused. Seed 0. ≈ 4.5 min for all three on the RTX 2050.
+- **Lower bound:** FID between two *real* sets (train vs 10,000 test-split faces) = best
+  achievable score with these settings.
+- **FID is biased upward for small sets**: with 500 images the scores were 33 / 82 / 80
+  (real / DCGAN / WGAN-GP) — never compare FIDs computed on different set sizes.
+- **Numbers are not comparable to published FIDs** (different resolution, sample count, crop).
+
+  | model | training | FID seed 0 | FID seed 1 | mean |
+  |---|---|---|---|---|
+  | real faces (test split) | — | 2.64 | 2.71 | 2.68 |
+  | DCGAN | 5 epochs, 19.6 min | 53.44 | 52.23 | 52.8 |
+  | WGAN-GP | 20 epochs, 77.7 min | 53.91 | 52.93 | 53.4 |
+
+  (seed changes the real reference sample, the test sample and the generator noise;
+  `outputs/figures/fid.csv` = seed 0, `fid_seed1.csv` = seed 1)
+- **Seed variation:** FID moves by ≈ 1.0–1.2 between seeds for the same model, while the
+  DCGAN–WGAN-GP gap is only 0.5–0.7 (DCGAN marginally lower both times) → a **tie**.
+- **Interpretation:** final FIDs are essentially equal. WGAN-GP's advantage is in training
+  *stability* (smooth, monotone loss, no spikes, no collapse in the grids checked), not in final FID at this
+  scale; it needed 4× the training time to reach the same FID. Visually WGAN-GP's grid looks
+  more varied, but FID does not confirm a quality difference.
+- **Figure:** `outputs/figures/losses.png` — left: DCGAN BCE losses (raw spikes up to ~30 in
+  epoch 1, then flat ≈ 2.8 while images keep improving); right: WGAN-GP critic gap (log scale),
+  decreasing steadily over all 20 epochs.
