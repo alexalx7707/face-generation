@@ -228,3 +228,7 @@ checkpoints/
 outputs/
 *.pt
 *.pth
+
+# Private presenter material (kept on this PC only)
+docs/presentation_script.md
+docs/face-generation-slides-with-notes.pptx
