@@ -1,6 +1,6 @@
 # Human Face Generation with WGAN-GP: Training Stability, Latent-Space Editing and a Diffusion Baseline
 
-**Author:** [name] · **Course:** Deep Learning, [university, year]\
+**Author:** Alexandru Patroi · **Course:** Deep Learning\
 **Code:** https://github.com/alexalx7707/face-generation · **Kaggle notebook:** [link]
 
 ---
