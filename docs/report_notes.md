@@ -240,3 +240,49 @@ Each entry: what was done, why, exact settings, results, problems, figure paths.
   not smiling of 10,000; direction length 1.99. Share smiling by α: −1 3.5%, −0.5 18.3%,
   0 51.5%, +0.5 86.3%, +1 97.9%, +1.5 99.9%, +2 100%. Faces are cleaner; same entanglement
   (colour/lighting shifts at large α). Use the 50-epoch figures in the report.
+
+## Phase 7 – Extension 3: DDPM  → Report §2, §3, §5
+
+- **Method:** Ho et al. 2020 [18]. T = 1000, linear β 1e-4 → 0.02; ε-prediction with MSE loss
+  (the paper's simplified objective); sampling = Algorithm 2 with σ²_t = β_t.
+- **Implementation:** `src/ddpm.py` (U-Net + schedule + sampler), `src/train_ddpm.py`
+  (time-budgeted training, samples/checkpoints every 30 min), `src/sample_ddpm.py` (generate
+  faces for FID, timed), `notebooks/kaggle_ddpm.ipynb` (test/full modes on Kaggle).
+  U-Net: channels (64, 128, 128, 128), one residual block per resolution, GroupNorm, SiLU,
+  sinusoidal step embedding, 64→32→16→8 and back with skip connections; **4.2 M weights**.
+  Simplifications vs paper: 1 res-block per level (paper 2), no self-attention, no EMA.
+  Adam lr 2e-4, batch 64, 64×64, seed 0.
+- **Speed (measured):**
+
+  | | RTX 2050 laptop | Kaggle Tesla T4 |
+  |---|---|---|
+  | training | 1.66 steps/s (106 img/s) | 3.50 steps/s (224 img/s) |
+  | peak GPU memory (batch 64) | 2.54 GB | 2.88 GB |
+  | sampling, 1000 steps | 2.92 s/face (batch 64) | 1.80 s/face (batch 250); 64-face grid 92 s |
+  | cache build (64×64) | 5.6 min (8 workers) | 5.4 min (4 workers) |
+
+  For comparison, the GAN generator makes a face in one pass (thousands per second).
+  10,000 DDPM faces would take ≈ 5 h on the T4 → DDPM FID computed on 2,000 faces (≈ 1 h),
+  and all models re-measured at 2,000 for a like-for-like comparison.
+- **Kaggle test run (MODE=test):** 5-min budget → 1,050 steps, loss 0.087 → ≈ 0.02–0.03.
+  Whole notebook 23.4 min (clone + linking inputs ≈ 3.5 min, cache 5.4, train 6.7, 256 faces 7.7).
+- **Full run (MODE=full, TRAIN_HOURS=9):** Kaggle T4, 9 h budget → 101,310 steps (~32 epochs).
+  Output downloaded with the Kaggle CLI (new access_token) into `outputs/ddpm-64/` (+ `kaggle.log`, no errors).
+  - Loss: 1.15 at step 1 → 30-min averages 0.025 (0.5 h), 0.019 (1 h), 0.017 (2–4 h), 0.016 (6–9 h);
+    max single batch after step 1000: 0.052. No spikes.
+  - Early grids (~2 h, step 11,958): many single-colour / tinted samples (colour drift, no EMA);
+    gone by the end. Final grid: varied, good faces; a few washed-out / near-blank ones.
+  - Sampling 2,000 faces: 62.9 min (1.887 s/face) on the T4.
+- **FID on 2,000 images** (`python -m src.evaluate --n 2000 ...`, DDPM read from `generated_2000.npy`;
+  `outputs/figures/fid_2000_seed{0,1}.csv`):
+
+  | Model | seed 0 | seed 1 | mean |
+  |---|---|---|---|
+  | real test | 11.66 | 11.58 | 11.6 |
+  | DCGAN 5 ep | 61.53 | 60.81 | 61.2 |
+  | WGAN-GP 20 ep | 61.37 | 61.01 | 61.2 |
+  | WGAN-GP 50 ep | 38.85 | 37.80 | 38.3 |
+  | **DDPM 9 h** | **31.88** | **30.55** | **31.2** |
+
+  Same GAN ranking as at 10k; DDPM best by ~7 points. DDPM faces fixed across seeds (only real set varies).
+  Not equal compute: DDPM 9 h on T4 vs WGAN-GP 3.3 h on RTX 2050.

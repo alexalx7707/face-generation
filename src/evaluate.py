@@ -1,17 +1,18 @@
-"""Evaluation: FID scores and loss-curve plots for the trained GANs.
+"""Evaluation: FID scores for the trained GANs (report figures: src/figures.py).
 
 FID (Frechet Inception Distance): a pretrained Inception network turns each image into
 2048 numbers; we compare the mean and spread of those numbers for real vs generated faces.
 Lower = generated faces are closer to real ones (both quality and variety).
 
 Run:  python -m src.evaluate
-Writes outputs/figures/fid.csv and outputs/figures/losses.png
+      python -m src.evaluate --n 2000 --runs dcgan wgan-gp wgan-gp-50 ddpm-64 --out fid_2000.csv
+Writes outputs/figures/fid.csv (or --out). A run without generator.pt (the DDPM) is scored
+from its saved faces, outputs/<run>/generated_<n>.npy, so those faces are the same for every seed.
 """
 import argparse
 import csv
 
-import matplotlib.pyplot as plt
-import pandas as pd
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset
 from torchmetrics.image.fid import FrechetInceptionDistance
@@ -21,7 +22,6 @@ from src.models import Z_DIM, Generator
 
 OUT = ROOT / "outputs"
 FIG_DIR = OUT / "figures"
-STEPS_PER_EPOCH = 1582
 
 
 def real_images(split, n, batch_size, seed):
@@ -44,6 +44,19 @@ def fake_images(run, n, batch_size, device, seed):
             yield denormalize(G(z))
 
 
+def saved_images(run, n, batch_size):
+    """n faces saved by src.sample_ddpm (DDPM sampling is too slow to redo here)."""
+    faces = np.load(OUT / run / f"generated_{n}.npy")       # uint8, N x 3 x H x W
+    for i in range(0, n, batch_size):
+        yield torch.from_numpy(faces[i:i + batch_size]).float() / 255
+
+
+def fake_source(run, n, batch_size, device, seed):
+    if (OUT / run / "generator.pt").exists():
+        return fake_images(run, n, batch_size, device, seed)
+    return saved_images(run, n, batch_size)
+
+
 def compute_fids(runs, n, batch_size, device, seed):
     # normalize=True: images are floats in [0, 1]. reset_real_features=False: the real
     # statistics are computed once and reused for every model.
@@ -55,7 +68,7 @@ def compute_fids(runs, n, batch_size, device, seed):
     # Reference: a second set of *real* faces (test split) in place of generated ones.
     # This is the best score achievable with these settings.
     sources = {"real (test split)": real_images("test", n, batch_size, seed)}
-    sources.update({run: fake_images(run, n, batch_size, device, seed) for run in runs})
+    sources.update({run: fake_source(run, n, batch_size, device, seed) for run in runs})
 
     results = []
     for name, images in sources.items():
@@ -68,43 +81,20 @@ def compute_fids(runs, n, batch_size, device, seed):
     return results
 
 
-def plot_losses():
-    d = pd.read_csv(OUT / "dcgan" / "losses.csv")
-    w = pd.read_csv(OUT / "wgan-gp" / "losses.csv")
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))
-
-    ax1.plot(d.step / STEPS_PER_EPOCH, d.loss_G, color="tab:orange", alpha=0.25, lw=0.5)
-    ax1.plot(d.step / STEPS_PER_EPOCH, d.loss_G.rolling(200).mean(),
-             color="tab:orange", label="generator loss")
-    ax1.plot(d.step / STEPS_PER_EPOCH, d.loss_D.rolling(200).mean(),
-             color="tab:blue", label="discriminator loss")
-    ax1.set(title="DCGAN", xlabel="epoch", ylabel="BCE loss (light = raw, dark = moving avg.)")
-    ax1.legend()
-
-    gap = w.D_real - w.D_fake
-    ax2.plot(w.step / STEPS_PER_EPOCH, gap.rolling(500).mean(), color="tab:green")
-    ax2.set(title="WGAN-GP", xlabel="epoch", yscale="log",
-            ylabel="critic score(real) − score(fake), log scale")
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "losses.png", dpi=150)
-    print("saved", FIG_DIR / "losses.png")
-
-
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--runs", nargs="+", default=["dcgan", "wgan-gp"])
     p.add_argument("--n", type=int, default=10_000, help="images per set")
     p.add_argument("--batch-size", type=int, default=100)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", default="fid.csv", help="file name in outputs/figures/")
     args = p.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    plot_losses()
 
     results = compute_fids(args.runs, args.n, args.batch_size, device, args.seed)
-    with open(FIG_DIR / "fid.csv", "w", newline="") as f:
+    with open(FIG_DIR / args.out, "w", newline="") as f:
         csv.writer(f).writerows([("model", "fid")] + results)
 
 

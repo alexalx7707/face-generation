@@ -1,0 +1,44 @@
+/* Print style for report.pdf (built by docs/build_report.ps1). */
+@page { size: A4; margin: 2.2cm 2.2cm 2.4cm 2.2cm; }
+
+body {
+  font-family: "Cambria", "Georgia", serif;
+  font-size: 10.5pt;
+  line-height: 1.45;
+  color: #111;
+  max-width: none;
+  margin: 0;
+  text-align: justify;
+  hyphens: auto;
+}
+
+h1 { font-size: 18pt; line-height: 1.25; text-align: center; margin: 0 0 0.6em; }
+h2 { font-size: 13.5pt; margin: 1.4em 0 0.4em; border-bottom: 1px solid #999; padding-bottom: 2px; }
+h3 { font-size: 11.5pt; margin: 1.1em 0 0.3em; }
+h1, h2, h3 { font-family: "Calibri", "Segoe UI", sans-serif; text-align: left; break-after: avoid; }
+h1 { text-align: center; }
+
+p { margin: 0.45em 0; orphans: 3; widows: 3; }
+a { color: #1a4d8f; text-decoration: none; word-break: break-all; }
+hr { border: none; border-top: 1px solid #bbb; margin: 1em 0; }
+ul, ol { margin: 0.4em 0; padding-left: 1.4em; }
+li { margin: 0.15em 0; }
+code { font-family: "Consolas", monospace; font-size: 9pt; background: #f2f2f2; padding: 0 2px; }
+
+/* Author line under the title */
+h1 + p, h1 + p + p { text-align: center; }
+
+img { display: block; max-width: 100%; max-height: 8.5cm; margin: 0.6em auto 0.2em; break-inside: avoid; }
+figure { margin: 0.8em 0; break-inside: avoid; }
+figcaption { display: none; }            /* captions are written as italic lines in the text */
+.caption p { font-style: italic; font-size: 9.5pt; color: #333; text-align: center; margin: 0.2em 2em 0.8em; }
+
+table { border-collapse: collapse; margin: 0.6em auto; font-size: 9pt; break-inside: avoid; }
+th, td { border-top: 1px solid #bbb; border-bottom: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
+th { background: #eee; }
+
+.caption { break-after: avoid; }
+
+/* References on a new page, left-aligned (long URLs stretch justified lines) */
+h2#references { break-before: page; }
+h2#references ~ * { text-align: left; }

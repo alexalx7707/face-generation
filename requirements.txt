@@ -1,0 +1,13 @@
+# Versions used for the reported results (Python 3.14, Windows 11).
+# Install PyTorch with CUDA first, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu135
+torch==2.16.0
+torchvision==0.29.2
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+pillow==13.0.0
+torchmetrics[image]==1.9.0   # FID (pulls in torch-fidelity and scipy)
+kaggle==2.2.5                # dataset download
+six                          # missing dependency of the kaggle CLI
+ipykernel==7.4.0             # running the notebooks
