@@ -5,7 +5,7 @@ Deep Learning course project: generate new 64×64 face images with a **WGAN-GP**
 Extensions: latent-space interpolation and smile arithmetic.
 
 - Report: [`docs/report.md`](docs/report.md)
-- Kaggle notebook (DDPM training): [link]
+- Kaggle notebook (DDPM training): https://www.kaggle.com/code/alexandrupatroi1/face-gen-ddpm-training
 
 ![Samples](docs/figures/samples_comparison.png)
 
